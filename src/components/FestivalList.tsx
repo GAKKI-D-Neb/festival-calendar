@@ -49,12 +49,16 @@ export function FestivalList() {
     let cancelled = false;
     setLoading(true);
     setLoadError("");
-    fetch(`${DATA_BASE}/data/festivals-${year}.json`)
-      .then((response) => {
-        if (!response.ok) throw new Error(`${year}年の投稿祭データを取得できませんでした (${response.status})`);
-        return response.json() as Promise<Festival[]>;
-      })
-      .then((data) => { if (!cancelled) setFestivals(data); })
+
+    const dataYears = years.includes(year - 1) ? [year - 1, year] : [year];
+    Promise.all(dataYears.map((dataYear) =>
+      fetch(`${DATA_BASE}/data/festivals-${dataYear}.json`)
+        .then((response) => {
+          if (!response.ok) throw new Error(`${dataYear}年の投稿祭データを取得できませんでした (${response.status})`);
+          return response.json() as Promise<Festival[]>;
+        })
+    ))
+      .then((data) => { if (!cancelled) setFestivals(data.flat()); })
       .catch((error: unknown) => {
         if (!cancelled) {
           setFestivals([]);
@@ -63,9 +67,12 @@ export function FestivalList() {
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [year]);
+  }, [year, years]);
 
-  const targets = useMemo(() => getAllTargets(festivals), [festivals]);
+  const targets = useMemo(
+    () => getAllTargets(festivals.filter((festival) => festival.year === year)),
+    [festivals, year]
+  );
   const filtered = useMemo(() => filterFestivals(festivals, {
     year: year ?? 0,
     showEnded,
@@ -73,6 +80,12 @@ export function FestivalList() {
     favoriteIds,
     selectedTargets
   }), [festivals, year, showEnded, favoritesOnly, favoriteIds, selectedTargets]);
+  const calendarFiltered = useMemo(() => filterFestivals(festivals, {
+    showEnded,
+    favoritesOnly,
+    favoriteIds,
+    selectedTargets
+  }), [festivals, showEnded, favoritesOnly, favoriteIds, selectedTargets]);
   const cardFiltered = useMemo(() => {
     const query = searchText.trim().toLocaleLowerCase();
     return filtered
@@ -145,7 +158,7 @@ export function FestivalList() {
           <div className="flex items-center gap-2 rounded-2xl border border-white bg-white/85 p-3 shadow-sm"><span className="text-xs font-bold text-slate-600">開催日</span><button type="button" onClick={() => setSortOrder("asc")} aria-pressed={sortOrder === "asc"} className={`rounded-lg px-3 py-2 text-xs font-extrabold ${sortOrder === "asc" ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-600"}`}>早い順 ↑</button><button type="button" onClick={() => setSortOrder("desc")} aria-pressed={sortOrder === "desc"} className={`rounded-lg px-3 py-2 text-xs font-extrabold ${sortOrder === "desc" ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-600"}`}>遅い順 ↓</button></div>
         </div>
         {cardFiltered.length ? <div className="space-y-8">{monthGroups.map(([monthLabel, monthFestivals]) => <section key={monthLabel} className="space-y-3"><h2 className="flex items-center gap-3 text-lg font-black text-slate-900"><span className="h-6 w-1.5 rounded-full bg-gradient-to-b from-indigo-500 to-sky-400" />{monthLabel}<span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700">{monthFestivals.length}件</span></h2><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{monthFestivals.map((festival) => <FestivalCard key={festival.id} festival={festival} favorite={favoriteIds.includes(festival.id)} onToggleFavorite={() => toggleFavorite(festival.id)} />)}</div></section>)}</div> : <p className="rounded-2xl border border-dashed border-slate-300 bg-white/70 p-12 text-center text-sm text-slate-500">条件に一致する投稿祭はありません。</p>}
-      </> : <FestivalCalendar festivals={filtered} favoriteIds={favoriteIds} onToggleFavorite={toggleFavorite} initialYear={year ?? undefined} onYearChange={(nextYear) => { if (years.includes(nextYear)) setYear(nextYear); }} />}
+      </> : <FestivalCalendar festivals={calendarFiltered} favoriteIds={favoriteIds} onToggleFavorite={toggleFavorite} initialYear={year ?? undefined} onYearChange={(nextYear) => { if (years.includes(nextYear)) setYear(nextYear); }} />}
     </div>
   );
 }

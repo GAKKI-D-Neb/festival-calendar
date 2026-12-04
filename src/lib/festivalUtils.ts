@@ -4,7 +4,7 @@ import { isFestivalEnded } from "@/lib/dateUtils";
 export function filterFestivals(
   festivals: Festival[],
   options: {
-    year: number;
+    year?: number;
     showEnded: boolean;
     favoritesOnly: boolean;
     favoriteIds: string[];
@@ -12,7 +12,7 @@ export function filterFestivals(
   }
 ): Festival[] {
   return festivals.filter((festival) => {
-    if (festival.deleted || festival.year !== options.year) return false;
+    if (festival.deleted || (options.year !== undefined && festival.year !== options.year)) return false;
     if (!options.showEnded && isFestivalEnded(festival)) return false;
     if (options.favoritesOnly && !options.favoriteIds.includes(festival.id)) return false;
     if (
