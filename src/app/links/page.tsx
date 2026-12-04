@@ -14,8 +14,13 @@ const relatedLinks: RelatedLink[] = [
   // }
   {
      name: "【2026年版】ニコニコで実施の投稿祭スケジュール",
-     description: "ニコニコインフォが公開している、2026年の投稿祭のスケジュール",
+     description: "ニコニコインフォが公開している、投稿祭のスケジュール",
      url: "https://blog.nicovideo.jp/niconews/271837.html"
+  },
+  {
+     name: "【2026年～2027年版】ニコニコで実施の誕生祭スケジュール",
+     description: "ニコニコインフォが公開している、誕生祭のスケジュール",
+     url: "https://blog.nicovideo.jp/niconews/2372"
   },
   {
      name: "ニコニコ投稿祭ナビ",
