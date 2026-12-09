@@ -24,9 +24,18 @@ export function FestivalFilters({
   setSelectedTypes: (value: string[]) => void;
 }) {
   const festivalTypes = [
-    { name: "公式企画", color: "border-pink-200 bg-pink-50 text-pink-800" },
-    { name: "誕生祭・記念日", color: "border-violet-200 bg-violet-50 text-violet-800" },
-    { name: "ユーザー投稿祭", color: "border-blue-200 bg-blue-50 text-blue-800" }
+    {
+      name: "公式企画",
+      color: "border-pink-200 bg-pink-50 text-pink-800 dark:border-pink-800 dark:bg-pink-950/50 dark:text-pink-200"
+    },
+    {
+      name: "誕生祭・記念日",
+      color: "border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200"
+    },
+    {
+      name: "ユーザー投稿祭",
+      color: "border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-200"
+    }
   ];
 
   function toggleType(type: string) {
