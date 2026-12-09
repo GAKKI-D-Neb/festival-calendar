@@ -9,7 +9,9 @@ export function FestivalFilters({
   setFavoritesOnly,
   targets,
   selectedTargets,
-  setSelectedTargets
+  setSelectedTargets,
+  selectedTypes,
+  setSelectedTypes
 }: {
   showEnded: boolean;
   setShowEnded: (value: boolean) => void;
@@ -18,7 +20,23 @@ export function FestivalFilters({
   targets: string[];
   selectedTargets: string[];
   setSelectedTargets: (value: string[]) => void;
+  selectedTypes: string[];
+  setSelectedTypes: (value: string[]) => void;
 }) {
+  const festivalTypes = [
+    { name: "公式企画", color: "border-blue-200 bg-blue-50 text-blue-800" },
+    { name: "誕生祭・記念日", color: "border-violet-200 bg-violet-50 text-violet-800" },
+    { name: "ユーザー投稿祭", color: "border-emerald-200 bg-emerald-50 text-emerald-800" }
+  ];
+
+  function toggleType(type: string) {
+    setSelectedTypes(
+      selectedTypes.includes(type)
+        ? selectedTypes.filter((item) => item !== type)
+        : [...selectedTypes, type]
+    );
+  }
+
   function toggleTarget(target: string) {
     setSelectedTargets(
       selectedTargets.includes(target)
@@ -39,16 +57,22 @@ export function FestivalFilters({
           お気に入りのみ表示
         </label>
       </div>
+      <div className="festival-filters__targets mt-3 border-t border-slate-200 pt-3">
+        <div className="festival-filters__heading mb-2 text-sm font-semibold text-slate-700">投稿祭の種類で絞り込む</div>
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+          {festivalTypes.map((type) => (
+            <label key={type.name} className={`festival-filters__target inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold transition ${type.color} ${selectedTypes.includes(type.name) ? "ring-2 ring-indigo-300 ring-offset-1" : "opacity-80 hover:opacity-100"}`}>
+              <input className="festival-filters__checkbox" type="checkbox" checked={selectedTypes.includes(type.name)} onChange={() => toggleType(type.name)} />
+              {type.name}
+            </label>
+          ))}
+        </div>
+      </div>
       {targets.length > 0 && (
         <div className="festival-filters__targets mt-3 border-t border-slate-200 pt-3">
           <div className="festival-filters__heading mb-2 text-sm font-semibold text-slate-700">対象で絞り込む</div>
           <div className="flex flex-wrap gap-x-4 gap-y-2">
-            {[...targets].sort((a, b) => {
-              const order = ["ボカロP", "歌い手", "絵師", "ボイロP"];
-              const aIndex = order.indexOf(a);
-              const bIndex = order.indexOf(b);
-              return (aIndex === -1 ? order.length : aIndex) - (bIndex === -1 ? order.length : bIndex);
-            }).map((target) => (
+            {targets.map((target) => (
               <label key={target} className={`festival-filters__target inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold transition ${targetStyle(target)} ${selectedTargets.includes(target) ? "ring-2 ring-indigo-300 ring-offset-1" : "opacity-80 hover:opacity-100"}`}>
                 <input
                   className="festival-filters__checkbox"
@@ -60,12 +84,6 @@ export function FestivalFilters({
               </label>
             ))}
           </div>
-          {selectedTargets.length > 0 && (
-            <button type="button" onClick={() => setSelectedTargets([])}
-              className="festival-filters__clear mt-3 text-xs text-blue-700 underline">
-              対象の絞り込みを解除
-            </button>
-          )}
         </div>
       )}
     </section>

@@ -172,7 +172,16 @@ export function FestivalCard({
     !hasPosting && status === "upcoming" ? "開催前" : statusLabels[status];
 
   return (
-    <article id={`festival-${festival.id}`} className="flex h-full min-w-0 w-full flex-col rounded-xl border border-slate-200 bg-white p-3 shadow-sm transition hover:border-slate-300 hover:shadow-md">
+    <article
+      id={`festival-${festival.id}`}
+      className={`flex h-full min-w-0 w-full flex-col rounded-xl border border-l-4 bg-white p-3 shadow-sm transition hover:border-slate-300 hover:shadow-md ${
+        festival.type === "公式企画"
+          ? "border-l-blue-500 border-slate-200 hover:border-l-blue-500"
+          : festival.type === "誕生祭・記念日"
+            ? "border-l-violet-500 border-slate-200 hover:border-l-violet-500"
+            : "border-l-emerald-500 border-slate-200 hover:border-l-emerald-500"
+      }`}
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">

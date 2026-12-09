@@ -1,8 +1,11 @@
+export type FestivalType = "公式企画" | "誕生祭・記念日" | "ユーザー投稿祭";
+
 export type Festival = {
   id: string;
   year: number;
   name: string;
   targets: string[];
+  type: FestivalType;
   postingStart: string;
   postingEnd: string;
   eventStart: string | null;
