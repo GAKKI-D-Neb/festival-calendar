@@ -8,6 +8,10 @@ import { parse } from "csv-parse/sync";
 
 type Row = Record<string, string>;
 
+type FestivalType = "公式企画" | "誕生祭・記念日" | "ユーザー投稿祭";
+
+const FESTIVAL_TYPES: FestivalType[] = ["公式企画", "誕生祭・記念日", "ユーザー投稿祭"];
+
 function normalizeHeader(value: string): string {
   return value.replace(/\s/g, "").replace(/[「」『』]/g, "");
 }
@@ -127,6 +131,16 @@ async function main() {
         continue;
       }
       const targets = get(row, "対象").split(",").map((item) => item.trim()).filter(Boolean);
+      const rawType = get(row, "種別");
+      const type: FestivalType = FESTIVAL_TYPES.includes(rawType as FestivalType)
+        ? rawType as FestivalType
+        : "ユーザー投稿祭";
+      if (rawType && !FESTIVAL_TYPES.includes(rawType as FestivalType)) {
+        console.warn(`種別が不明のため「ユーザー投稿祭」として扱います: ${name} (${rawType})`);
+      }
+      if (!rawType) {
+        console.warn(`種別が未設定のため「ユーザー投稿祭」として扱います: ${name}`);
+      }
 
       const id = get(row, "ID") || `${yearText}_${name}`.normalize("NFKC");
 
@@ -135,6 +149,7 @@ async function main() {
         year: Number(yearText),
         name,
         targets,
+        type,
         postingStart,
         postingEnd,
         eventStart,

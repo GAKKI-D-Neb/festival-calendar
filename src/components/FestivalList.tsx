@@ -6,10 +6,14 @@ import type { Festival } from "@/types/festival";
 import { FestivalCard } from "@/components/FestivalCard";
 import { FestivalCalendar } from "@/components/FestivalCalendar";
 import { FestivalFilters } from "@/components/FestivalFilters";
-import { getAllTargets, filterFestivals } from "@/lib/festivalUtils";
+import { filterFestivals } from "@/lib/festivalUtils";
+import type { FestivalType } from "@/types/festival";
 import { useFavorites } from "@/hooks/useFavorites";
 
 const DATA_BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+
+const FESTIVAL_TYPES: FestivalType[] = ["公式企画", "誕生祭・記念日", "ユーザー投稿祭"];
+const FESTIVAL_TARGETS = ["ボカロP", "歌い手", "絵師"];
 
 export function FestivalList() {
   const [years, setYears] = useState<number[]>([]);
@@ -21,6 +25,7 @@ export function FestivalList() {
   const [showEnded, setShowEnded] = useState(false);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [selectedTargets, setSelectedTargets] = useState<string[]>([]);
+  const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
   const [searchText, setSearchText] = useState("");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const { favoriteIds, toggleFavorite } = useFavorites();
@@ -58,7 +63,11 @@ export function FestivalList() {
           return response.json() as Promise<Festival[]>;
         })
     ))
-      .then((data) => { if (!cancelled) setFestivals(data.flat()); })
+      .then((data) => {
+        if (!cancelled) {
+          setFestivals(data.flat());
+        }
+      })
       .catch((error: unknown) => {
         if (!cancelled) {
           setFestivals([]);
@@ -69,23 +78,22 @@ export function FestivalList() {
     return () => { cancelled = true; };
   }, [year, years]);
 
-  const targets = useMemo(
-    () => getAllTargets(festivals.filter((festival) => festival.year === year)),
-    [festivals, year]
-  );
+  const targets = FESTIVAL_TARGETS;
   const filtered = useMemo(() => filterFestivals(festivals, {
     year: year ?? 0,
     showEnded,
     favoritesOnly,
     favoriteIds,
-    selectedTargets
-  }), [festivals, year, showEnded, favoritesOnly, favoriteIds, selectedTargets]);
+    selectedTargets,
+    selectedTypes
+  }), [festivals, year, showEnded, favoritesOnly, favoriteIds, selectedTargets, selectedTypes]);
   const calendarFiltered = useMemo(() => filterFestivals(festivals, {
     showEnded,
     favoritesOnly,
     favoriteIds,
-    selectedTargets
-  }), [festivals, showEnded, favoritesOnly, favoriteIds, selectedTargets]);
+    selectedTargets,
+    selectedTypes
+  }), [festivals, showEnded, favoritesOnly, favoriteIds, selectedTargets, selectedTypes]);
   const cardFiltered = useMemo(() => {
     const query = searchText.trim().toLocaleLowerCase();
     return filtered
@@ -149,7 +157,7 @@ export function FestivalList() {
 
       {view === "cards" && <div className="flex flex-wrap items-center gap-2"><span className="mr-1 text-xs font-bold tracking-wide text-slate-500">YEAR</span>{years.map((item) => <button key={item} type="button" onClick={() => setYear(item)} className={`rounded-full border px-4 py-2 text-sm font-extrabold transition ${year === item ? "border-indigo-600 bg-indigo-600 text-white shadow-md shadow-indigo-200" : "border-white bg-white/80 text-slate-600 hover:border-indigo-200 hover:text-indigo-700"}`}>{item}</button>)}</div>}
 
-      {!loading && festivals.length > 0 && <FestivalFilters showEnded={showEnded} setShowEnded={setShowEnded} favoritesOnly={favoritesOnly} setFavoritesOnly={setFavoritesOnly} targets={targets} selectedTargets={selectedTargets} setSelectedTargets={setSelectedTargets} />}
+      {!loading && festivals.length > 0 && <FestivalFilters showEnded={showEnded} setShowEnded={setShowEnded} favoritesOnly={favoritesOnly} setFavoritesOnly={setFavoritesOnly} targets={targets} selectedTargets={selectedTargets} setSelectedTargets={setSelectedTargets} selectedTypes={selectedTypes} setSelectedTypes={setSelectedTypes} />}
       {loadError && <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-800">{loadError}</div>}
       {loading && view === "cards" ? <div className="rounded-3xl border border-indigo-100 bg-white/80 p-12 text-center shadow-sm"><div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-4 border-indigo-100 border-t-indigo-600" /><p className="text-sm font-semibold text-slate-600">{year ?? "投稿祭"}年のデータを読み込んでいます…</p></div>
       : view === "cards" ? <>
@@ -157,7 +165,7 @@ export function FestivalList() {
           <label className="rounded-2xl border border-white bg-white/85 p-3 shadow-sm"><span className="mb-1 block text-xs font-extrabold text-slate-600">投稿祭名・主催者名で検索</span><input type="search" value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="投稿祭名や主催者名を入力..." className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-2 focus:ring-indigo-100" /></label>
           <div className="flex items-center gap-2 rounded-2xl border border-white bg-white/85 p-3 shadow-sm"><span className="text-xs font-bold text-slate-600">開催日</span><button type="button" onClick={() => setSortOrder("asc")} aria-pressed={sortOrder === "asc"} className={`rounded-lg px-3 py-2 text-xs font-extrabold ${sortOrder === "asc" ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-600"}`}>早い順 ↑</button><button type="button" onClick={() => setSortOrder("desc")} aria-pressed={sortOrder === "desc"} className={`rounded-lg px-3 py-2 text-xs font-extrabold ${sortOrder === "desc" ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-600"}`}>遅い順 ↓</button></div>
         </div>
-        {cardFiltered.length ? <div className="space-y-8">{monthGroups.map(([monthLabel, monthFestivals]) => <section key={monthLabel} className="space-y-3"><h2 className="flex items-center gap-3 text-lg font-black text-slate-900"><span className="h-6 w-1.5 rounded-full bg-gradient-to-b from-indigo-500 to-sky-400" />{monthLabel}<span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700">{monthFestivals.length}件</span></h2><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{monthFestivals.map((festival) => <FestivalCard key={festival.id} festival={festival} favorite={favoriteIds.includes(festival.id)} onToggleFavorite={() => toggleFavorite(festival.id)} />)}</div></section>)}</div> : <p className="rounded-2xl border border-dashed border-slate-300 bg-white/70 p-12 text-center text-sm text-slate-500">条件に一致する投稿祭はありません。</p>}
+        {cardFiltered.length ? <div className="space-y-8">{monthGroups.map(([monthLabel, monthFestivals]) => <section key={monthLabel} className="space-y-3"><h2 className="flex items-center gap-3 text-lg font-black text-slate-900"><span className="h-6 w-1.5 rounded-full bg-gradient-to-b from-indigo-500 to-sky-400" />{monthLabel}<span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700">{monthFestivals.length}件</span></h2><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{monthFestivals.map((festival) => <FestivalCard key={festival.id} festival={festival} favorite={favoriteIds.includes(festival.id)} onToggleFavorite={() => toggleFavorite(festival.id)} />)}</div></section>)}</div> : <p className="rounded-2xl border border-dashed border-slate-300 bg-white/70 p-12 text-center text-sm text-slate-500">該当する投稿祭がありません。</p>}
       </> : <FestivalCalendar festivals={calendarFiltered} favoriteIds={favoriteIds} onToggleFavorite={toggleFavorite} initialYear={year ?? undefined} onYearChange={(nextYear) => { if (years.includes(nextYear)) setYear(nextYear); }} />}
     </div>
   );
