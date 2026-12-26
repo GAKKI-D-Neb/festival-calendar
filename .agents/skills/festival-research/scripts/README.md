@@ -11,6 +11,7 @@
 - `npm run reflect-candidates -- --write` の前にプレビューを確認してください。マスタ反映と履歴移動は別操作です。
 - 両方を依頼された場合は、`reflect-candidates -- --write` の成功・読み戻し検証後に `archive-candidates` をプレビューし、続けて `archive-candidates -- --write` を実行します。反映日時のない採用候補は履歴へ移りません。
 - `npm run archive-candidates` は却下候補と、反映日時が記録された採用候補をプレビューします。`--write` では履歴へ保存・検証後、候補確認から元行を削除します。未確認・保留は残します。
+- マスタ・候補履歴の日時4列はGoogle Sheetsの日付シリアル値として保存し、`yyyy/mm/dd h:mm:ss` で表示します。既存の履歴文字列日付は `npm run normalize-history-dates` でプレビューし、修復を依頼された場合に `npm run normalize-history-dates -- --write` で数値化できます。
 - フォーム回答は申告情報なので「未確認」として候補にします。「転記済」がTRUE/1の回答は読み飛ばします。候補シートへの登録成功後に更新するのは元回答の「転記済」列だけです。
 - フォーム回答のTRUE更新前に行と列を照合し、更新後に読み戻して確かめます。別スプレッドシートの場合、サービスアカウントには編集者権限が必要です。
 

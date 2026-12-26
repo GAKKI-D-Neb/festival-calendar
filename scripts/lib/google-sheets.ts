@@ -115,6 +115,12 @@ export async function getValues(spreadsheetId: string, range: string): Promise<s
   return data.values ?? [];
 }
 
+export async function getUnformattedValues(spreadsheetId: string, range: string): Promise<unknown[][]> {
+  const query = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE", majorDimension: "ROWS" });
+  const data = await request<{ values?: unknown[][] }>(spreadsheetId, `/values/${encodeURIComponent(range)}?${query}`);
+  return data.values ?? [];
+}
+
 export async function addSheet(spreadsheetId: string, title: string, columnCount: number): Promise<number> {
   const data = await request<{ replies?: Array<{ addSheet?: { properties?: { sheetId?: number } } }> }>(
     spreadsheetId,
@@ -155,6 +161,28 @@ export async function setListValidation(spreadsheetId: string, sheetId: number, 
         setDataValidation: {
           range: { sheetId, startRowIndex: 1, endRowIndex: 1000, startColumnIndex: columnIndex, endColumnIndex: columnIndex + 1 },
           rule: { condition: { type: "ONE_OF_LIST", values: values.map((userEnteredValue) => ({ userEnteredValue })) }, strict: true, showCustomUi: true }
+        }
+      }],
+      includeSpreadsheetInResponse: false
+    })
+  });
+}
+
+export async function setDateTimeNumberFormat(spreadsheetId: string, sheetId: number, rowNumber: number, startColumnIndex = 4): Promise<void> {
+  await request(spreadsheetId, ":batchUpdate", {
+    method: "POST",
+    body: JSON.stringify({
+      requests: [{
+        repeatCell: {
+          range: {
+            sheetId,
+            startRowIndex: rowNumber - 1,
+            endRowIndex: rowNumber,
+            startColumnIndex,
+            endColumnIndex: startColumnIndex + 4
+          },
+          cell: { userEnteredFormat: { numberFormat: { type: "DATE_TIME", pattern: "yyyy/mm/dd h:mm:ss" } } },
+          fields: "userEnteredFormat.numberFormat"
         }
       }],
       includeSpreadsheetInResponse: false

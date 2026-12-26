@@ -10,7 +10,8 @@
     "fetch-data": "tsx scripts/fetch-festivals.ts",
     "create-candidates": "tsx scripts/create-candidates.ts",
     "reflect-candidates": "tsx scripts/reflect-candidates.ts",
-    "archive-candidates": "tsx scripts/archive-candidates.ts"
+    "archive-candidates": "tsx scripts/archive-candidates.ts",
+    "normalize-history-dates": "tsx scripts/normalize-history-dates.ts"
   },
   "dependencies": {
     "csv-parse": "^5.6.0",
