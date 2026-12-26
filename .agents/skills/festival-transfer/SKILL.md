@@ -23,7 +23,7 @@ description: 投稿祭カレンダーの採用候補を年別マスタへ反映�
 
 ## マスタ反映
 
-[`references/master-format.md`](references/master-format.md) の検証・書式ルールを適用する。判断「採用」の候補だけを扱い、採用候補がマスタ反映済みかを確認する。新規候補は正しい年別シートへ追加し、更新候補は候補の「ID」と一致する行だけを更新する。削除フラグの付いた行を更新・復活させない。
+[`references/master-format.md`](references/master-format.md) の検証・書式ルールを適用する。判断「採用」の候補だけを扱い、採用候補がマスタ反映済みかを確認する。新規候補は年＋連番IDを候補行へ先に保存してから正しい年別シートへ追加し、更新候補は候補の「ID」と一致する行だけを更新する。名前が同じでも別候補IDなら別企画として扱える。削除フラグの付いた行を更新・復活させない。
 
 `npm run reflect-candidates` を使い、まずプレビューする。対象・差分・日時書式・競合が確認できた後、ユーザーがマスタ反映を依頼している場合だけ `npm run reflect-candidates -- --write` を実行する。詳細は [マスタ反映仕様](references/master-format.md) を参照する。`archive-candidates` をマスタ反映の代用にしない。
 
