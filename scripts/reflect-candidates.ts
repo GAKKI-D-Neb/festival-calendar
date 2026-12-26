@@ -6,6 +6,8 @@ import {
   appendValues,
   getSheets,
   getValues,
+  getUnformattedValues,
+  setDateTimeNumberFormat,
   updateValues
 } from "./lib/google-sheets";
 
@@ -57,7 +59,7 @@ function buildDate(year: number, month: number, day: number, hour: number, minut
 }
 
 function normalizeDate(value: string, field: string): string {
-  const input = value.trim();
+  const input = value.trim().replace(/^'/, "");
   if (!input) return "";
 
   const zoned = input.match(/^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{2})(?::(\d{2}))?(Z|[+-]\d{2}:\d{2})$/i);
@@ -72,6 +74,29 @@ function normalizeDate(value: string, field: string): string {
   if (!local) failDate(input, field);
   const [, year, month, day, hour = field.endsWith("終了日時") ? "23" : "0", minute = field.endsWith("終了日時") ? "59" : "0", second = "0"] = local;
   return buildDate(Number(year), Number(month), Number(day), Number(hour), Number(minute), Number(second), input, field);
+}
+
+function toSheetDateSerial(value: string, field: string): number | "" {
+  const normalized = normalizeDate(value, field);
+  if (!normalized) return "";
+  const match = normalized.match(/^(\d{4})\/(\d{2})\/(\d{2}) (\d{1,2}):(\d{2}):(\d{2})$/);
+  if (!match) throw new Error(`${field}「${value}」をシートの日付値に変換できません。`);
+  const milliseconds = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]), Number(match[6]));
+  return milliseconds / 86_400_000 + 25_569;
+}
+
+function toSheetRow(values: Record<MasterHeader, string>): unknown[] {
+  return MASTER_HEADERS.map((header) => DATE_HEADER_SET.has(header)
+    ? toSheetDateSerial(values[header], header)
+    : values[header]);
+}
+
+function dateCellsAreNumbers(row: unknown[] | undefined, values: Record<MasterHeader, string>): boolean {
+  return MASTER_HEADERS.every((header, index) => {
+    if (!DATE_HEADER_SET.has(header)) return true;
+    const value = row?.[index];
+    return values[header] ? typeof value === "number" : value === undefined || value === "";
+  });
 }
 
 function dateTime(value: string, field: string): number {
@@ -257,6 +282,7 @@ async function main() {
   if (!confirmationSheet) throw new Error(`「${CONFIRMATION_SHEET}」シートが見つかりません。`);
   const yearSheets = sheets.filter((sheet) => /^20\d{2}$/.test(sheet.properties.title));
   if (!yearSheets.length) throw new Error("年別マスタシートがありません。");
+  const yearSheetIds = new Map(yearSheets.map((sheet) => [Number(sheet.properties.title), sheet.properties.sheetId]));
 
   const confirmationRows = await getValues(spreadsheetId, `'${CONFIRMATION_SHEET}'!A1:V`);
   if (!confirmationRows.length || REVIEW_HEADERS.some((header, index) => cell(confirmationRows[0], index) !== header)) {
@@ -351,39 +377,55 @@ async function main() {
         if (cell(confirmedId[0] ?? [], 0) !== candidate.targetId) throw new Error("新規マスタIDを候補確認シートへ保存できませんでした。マスタにはまだ書き込んでいません。");
       }
 
+      const unformattedMasterValues = await getUnformattedValues(spreadsheetId, `'${candidate.year}'!A1:N`);
+      const currentRaw = currentMatches[0] ? unformattedMasterValues[currentMatches[0].rowNumber - 1] : undefined;
       let shouldWriteMaster = candidate.writeMaster;
+      let updateRowNumber: number | undefined;
       if (candidate.action === "更新") {
         if (currentMatches.length !== 1 || isDeleted(currentMatches[0].values["削除フラグ"])) {
           throw new Error("更新対象IDの行がなくなったか、削除フラグが付いています。");
         }
         if (valuesEqual(currentMatches[0].values, candidate.masterValues)) {
-          shouldWriteMaster = false;
+          shouldWriteMaster = !dateCellsAreNumbers(currentRaw, candidate.masterValues);
+          if (shouldWriteMaster) updateRowNumber = currentMatches[0].rowNumber;
         } else if (shouldWriteMaster) {
           const snapshot = readSnapshot(latest.row);
           if (!snapshot || !valuesEqual(snapshot as Record<MasterHeader, string>, currentMatches[0].values)) {
             throw new Error("マスタが候補作成後に変更されました。競合として停止します。");
           }
+          updateRowNumber = currentMatches[0].rowNumber;
         }
       } else if (currentMatches.length) {
-        if (currentMatches.length !== 1 || !valuesEqual(currentMatches[0].values, candidate.masterValues)) {
+        if (!valuesEqual(currentMatches[0].values, candidate.masterValues)) {
           throw new Error("新規IDが既存マスタにあり、候補値と一致しません。重複登録・上書きしません。");
         }
-        shouldWriteMaster = false;
+        shouldWriteMaster = !dateCellsAreNumbers(currentRaw, candidate.masterValues);
+        if (shouldWriteMaster) updateRowNumber = currentMatches[0].rowNumber;
       }
 
       if (shouldWriteMaster) {
-        const values = MASTER_HEADERS.map((header) => candidate.masterValues[header]);
-        if (candidate.action === "新規追加") {
+        const values = toSheetRow(candidate.masterValues);
+        if (candidate.action === "新規追加" && !currentMatches.length) {
           await appendValues(spreadsheetId, `'${candidate.year}'!A:N`, [values]);
+          const appendedRows = parseMasterRows(candidate.year, await getValues(spreadsheetId, `'${candidate.year}'!A1:N`))
+            .filter((master) => master.values.ID === candidate.targetId);
+          if (appendedRows.length !== 1) throw new Error("追加したマスタ行をIDで一意に確認できません。反映日時は未記録です。");
+          updateRowNumber = appendedRows[0].rowNumber;
         } else {
-          await updateValues(spreadsheetId, `'${candidate.year}'!A${currentMatches[0].rowNumber}:N${currentMatches[0].rowNumber}`, [values]);
+          if (!updateRowNumber) throw new Error("更新するマスタ行を特定できません。");
+          await updateValues(spreadsheetId, `'${candidate.year}'!A${updateRowNumber}:N${updateRowNumber}`, [values]);
         }
+        const sheetId = yearSheetIds.get(candidate.year);
+        if (sheetId === undefined || !updateRowNumber) throw new Error("マスタシートの書式設定対象を特定できません。");
+        await setDateTimeNumberFormat(spreadsheetId, sheetId, updateRowNumber);
       }
 
       const verifyRows = await getValues(spreadsheetId, `'${candidate.year}'!A1:N`);
       const verified = parseMasterRows(candidate.year, verifyRows).filter((master) => master.values.ID === candidate.targetId);
-      if (verified.length !== 1 || !valuesEqual(verified[0].values, candidate.masterValues)) {
-        throw new Error("マスタへの書き込み後、IDまたは14列の値を読み戻し確認できませんでした。「反映日時」は未記録です。");
+      const verifyRawRows = await getUnformattedValues(spreadsheetId, `'${candidate.year}'!A1:N`);
+      if (verified.length !== 1 || !valuesEqual(verified[0].values, candidate.masterValues) ||
+        !dateCellsAreNumbers(verifyRawRows[verified[0]?.rowNumber - 1], candidate.masterValues)) {
+        throw new Error("マスタへの書き込み後、ID・14列の値・日時セル型を読み戻し確認できませんでした。「反映日時」は未記録です。");
       }
       const reflectedAt = new Date().toISOString();
       await updateValues(spreadsheetId, `'${CONFIRMATION_SHEET}'!U${latest.rowNumber}`, [[reflectedAt]]);
