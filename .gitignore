@@ -5,6 +5,8 @@ out/
 .env.local
 .env.*.local
 *.log
+.local/
+/credentials.json
 
 # Generated data
 /public/data/*.json
