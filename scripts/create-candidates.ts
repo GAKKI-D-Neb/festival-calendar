@@ -47,8 +47,9 @@ type InputFile = { candidates: CandidateInput[] };
 type FormResponseResult = {
   candidates: CandidateInput[];
   skippedRows: number;
+  skippedDetails: Array<{ rowNumber: number; reason: string; name: string }>;
   skippedTransferredRows: number;
-  sourceRowsByCandidateId: Map<string, Array<{ rowNumber: number; name: string }>>;
+  sourceRowsByCandidateId: Map<string, Array<{ rowNumber: number; name: string; rowSnapshot: string[] }>>;
   transferColumnIndex?: number;
   nameColumnIndex?: number;
   sheetName?: string;
@@ -183,14 +184,17 @@ function candidateId(candidate: CandidateInput): string {
   return `FC-${createHash("sha256").update(fingerprint).digest("hex").slice(0, 16).toUpperCase()}`;
 }
 
-function makeReviewRow(candidate: CandidateInput, masters: MasterRow[]): ReviewRow {
+function makeReviewRow(candidate: CandidateInput, masters: MasterRow[], isFormResponse = false): ReviewRow {
   const requestedTarget = candidate.updateTargetId?.trim();
-  const matchesFound = requestedTarget
+  let matchesFound = requestedTarget
     ? masters.filter((row) => row.values.ID === requestedTarget)
     : masters.filter((row) => matches(candidate, row));
-  const matchedTargetId = requestedTarget || (matchesFound.length === 1 ? matchesFound[0].values.ID : "");
-  const nameOnlyMatches = !requestedTarget && matchesFound.length === 0 && getCandidateYear(candidate) !== undefined
+  const nameYearMatches = !requestedTarget && getCandidateYear(candidate) !== undefined
     ? masters.filter((row) => Boolean(getName(row)) && row.year === getCandidateYear(candidate) && normalize(getName(row)) === normalize(candidate.fields["投稿祭名"] ?? ""))
+    : [];
+  if (isFormResponse && matchesFound.length === 0 && nameYearMatches.length > 0) matchesFound = nameYearMatches;
+  const nameOnlyMatches = !requestedTarget && matchesFound.length === 0 && getCandidateYear(candidate) !== undefined
+    ? nameYearMatches
     : [];
 
   let kind = candidate.forceReview ? "要確認" : "新規追加";
@@ -227,6 +231,14 @@ function makeReviewRow(candidate: CandidateInput, masters: MasterRow[]): ReviewR
     ? Object.fromEntries(MASTER_HEADERS.filter((header) => header !== "ID" && proposed[header] !== oldValues[header])
       .map((header) => [header, { before: oldValues[header], after: proposed[header] }]))
     : {};
+  const exactFormMatch = Boolean(isFormResponse && oldValues && Object.keys(diff).length === 0);
+  if (exactFormMatch) {
+    proposed["メモ"] = [
+      proposed["メモ"],
+      "フォーム回答の内容は既存マスタと一致（フォーム記載項目ベース）。"
+    ].filter(Boolean).join("\n");
+    diff["メモ"] = { before: oldValues?.["メモ"] ?? "", after: proposed["メモ"] };
+  }
   const values = [
     "未確認",
     kind,
@@ -274,7 +286,7 @@ function isHttpUrl(value: string): boolean {
 
 async function loadFormResponseCandidates(): Promise<FormResponseResult> {
   const spreadsheetId = process.env.GOOGLE_FORM_RESPONSES_SPREADSHEET_ID?.trim();
-  if (!spreadsheetId) return { candidates: [], skippedRows: 0, skippedTransferredRows: 0, sourceRowsByCandidateId: new Map() };
+  if (!spreadsheetId) return { candidates: [], skippedRows: 0, skippedDetails: [], skippedTransferredRows: 0, sourceRowsByCandidateId: new Map() };
 
   const sheetName = process.env.GOOGLE_FORM_RESPONSES_SHEET_NAME?.trim() || DEFAULT_FORM_RESPONSE_SHEET;
   const sheets = await getSheets(spreadsheetId);
@@ -284,7 +296,7 @@ async function loadFormResponseCandidates(): Promise<FormResponseResult> {
   }
 
   const rows = await getValues(spreadsheetId, `'${sheetName}'!A1:ZZ`);
-  if (!rows.length) return { candidates: [], skippedRows: 0, skippedTransferredRows: 0, sourceRowsByCandidateId: new Map(), sheetName };
+  if (!rows.length) return { candidates: [], skippedRows: 0, skippedDetails: [], skippedTransferredRows: 0, sourceRowsByCandidateId: new Map(), sheetName };
   const headers = rows[0].map((header) => String(header ?? "").trim());
   const headerIndexes = new Map<string, number>();
   headers.forEach((header, index) => {
@@ -311,8 +323,9 @@ async function loadFormResponseCandidates(): Promise<FormResponseResult> {
   }
 
   const candidates: CandidateInput[] = [];
-  const sourceRowsByCandidateId = new Map<string, Array<{ rowNumber: number; name: string }>>();
+  const sourceRowsByCandidateId = new Map<string, Array<{ rowNumber: number; name: string; rowSnapshot: string[] }>>();
   let skippedRows = 0;
+  const skippedDetails: FormResponseResult["skippedDetails"] = [];
   let skippedTransferredRows = 0;
   for (const [rowIndex, row] of rows.slice(1).entries()) {
     if (!row.some((value) => String(value ?? "").trim())) continue;
@@ -327,10 +340,12 @@ async function loadFormResponseCandidates(): Promise<FormResponseResult> {
     }
     if (!fields["投稿祭名"]) {
       skippedRows += 1;
+      skippedDetails.push({ rowNumber: rowIndex + 2, reason: "投稿祭名が空欄のため候補を作成できません", name: "" });
       continue;
     }
     if (FORM_TEST_NAMES.has(normalize(fields["投稿祭名"]))) {
       skippedRows += 1;
+      skippedDetails.push({ rowNumber: rowIndex + 2, reason: "テスト回答として除外", name: fields["投稿祭名"] });
       continue;
     }
 
@@ -340,18 +355,18 @@ async function loadFormResponseCandidates(): Promise<FormResponseResult> {
       fields,
       sourceUrls,
       sourceNotes: [`Googleフォーム回答「${sheetName}」の行${rowIndex + 2}`],
-      uncertainties: "Googleフォームからの申告情報。主催者告知・記載内容は未確認。",
-      forceReview: true
+      uncertainties: "Googleフォームからの申告情報。主催者告知・記載内容は未確認。"
     };
     candidates.push(candidate);
     const id = candidateId(candidate);
     const sourceRows = sourceRowsByCandidateId.get(id) ?? [];
-    sourceRows.push({ rowNumber: rowIndex + 2, name: fields["投稿祭名"] });
+    sourceRows.push({ rowNumber: rowIndex + 2, name: fields["投稿祭名"], rowSnapshot: [...row] });
     sourceRowsByCandidateId.set(id, sourceRows);
   }
   return {
     candidates,
     skippedRows,
+    skippedDetails,
     skippedTransferredRows,
     sourceRowsByCandidateId,
     transferColumnIndex,
@@ -380,18 +395,18 @@ async function markFormResponsesTransferred(
   let updated = 0;
   for (const item of rowsToMark) {
     const current = freshRows[item.rowNumber - 1] ?? [];
-    if (cell(current, result.nameColumnIndex) !== item.name) {
+    if (JSON.stringify(current) !== JSON.stringify(item.rowSnapshot) || cell(current, result.nameColumnIndex) !== item.name) {
       throw new Error(`フォーム回答シートの${item.rowNumber}行目が読み込み後に変わりました。「転記済」は更新しませんでした。`);
     }
     if (isTransferred(cell(current, currentTransferColumn))) continue;
-    await updateValues(responseSpreadsheetId, `'${result.sheetName}'!${column}${item.rowNumber}`, [[true]]);
+    await updateValues(responseSpreadsheetId, `'${result.sheetName}'!${column}${item.rowNumber}`, [[1]]);
     updated += 1;
   }
 
   const verifiedRows = await getValues(responseSpreadsheetId, `'${result.sheetName}'!${column}1:${column}`);
   for (const item of rowsToMark) {
     if (!isTransferred(cell(verifiedRows[item.rowNumber - 1] ?? [], 0))) {
-      throw new Error(`フォーム回答シートの${item.rowNumber}行目で「転記済」TRUEを確認できませんでした。`);
+      throw new Error(`フォーム回答シートの${item.rowNumber}行目で「転記済」1を確認できませんでした。`);
     }
   }
   return updated;
@@ -543,7 +558,8 @@ async function main() {
     masters.push(...parseMasterRows(year, rows));
   }
 
-  const reviewRows = allCandidates.map((candidate) => makeReviewRow(candidate, masters));
+  const formCandidateIds = new Set(formResponses.sourceRowsByCandidateId.keys());
+  const reviewRows = allCandidates.map((candidate) => makeReviewRow(candidate, masters, formCandidateIds.has(candidateId(candidate))));
   const sheetNames = new Set(sheets.map((sheet) => sheet.properties.title));
   const confirmation = await readReviewRows(spreadsheetId, sheetNames, CONFIRMATION_SHEET);
   const history = await readReviewRows(spreadsheetId, sheetNames, HISTORY_SHEET);
@@ -554,13 +570,14 @@ async function main() {
 
   const seenThisRun = new Set<string>();
   const pending = reviewRows.filter((row) => {
-    if (row.skip || existingIds.has(row.candidateId) || seenThisRun.has(row.candidateId)) return false;
+    const submittedByForm = formResponses.sourceRowsByCandidateId.has(row.candidateId);
+    if ((row.skip && !submittedByForm) || existingIds.has(row.candidateId) || seenThisRun.has(row.candidateId)) return false;
     seenThisRun.add(row.candidateId);
     return true;
   });
   const candidateIdsToMarkTransferred = new Set<string>();
   for (const row of reviewRows) {
-    if (existingIds.has(row.candidateId) || (!row.skip && pending.some((item) => item.candidateId === row.candidateId))) {
+    if (existingIds.has(row.candidateId) || pending.some((item) => item.candidateId === row.candidateId)) {
       if (formResponses.sourceRowsByCandidateId.has(row.candidateId)) candidateIdsToMarkTransferred.add(row.candidateId);
     }
   }
@@ -581,6 +598,8 @@ async function main() {
     return {
       name: row.values[4],
       kind: row.kind,
+      source: formResponses.sourceRowsByCandidateId.has(row.candidateId) ? "Googleフォーム" : "調査候補",
+      formResponseRows: (formResponses.sourceRowsByCandidateId.get(row.candidateId) ?? []).map((item) => item.rowNumber),
       id: row.values[3] || null,
       changedFields: Object.keys(snapshot.diff ?? {}),
       decision: row.values[0]
@@ -591,6 +610,7 @@ async function main() {
     researchInput: input.candidates.length,
     formResponseCandidates: formResponses.candidates.length,
     formRowsSkipped: formResponses.skippedRows,
+    formRowsSkippedDetails: formResponses.skippedDetails,
     formRowsAlreadyTransferred: formResponses.skippedTransferredRows,
     formResponseRowsToMarkTransferred: formResponseRowsToMark,
     schemaMigrationRequired: confirmation.legacy || history.legacy,
@@ -617,7 +637,7 @@ async function main() {
     }
   }
   const marked = await markFormResponsesTransferred(spreadsheetId, formResponses, candidateIdsToMarkTransferred);
-  console.log(`フォーム回答の「転記済」をTRUEにした行: ${marked}件（確認用シートに既にある候補を含む）`);
+  console.log(`フォーム回答の「転記済」を1にした行: ${marked}件（確認用シートに既にある候補を含む）`);
 }
 
 main().catch((error) => {
