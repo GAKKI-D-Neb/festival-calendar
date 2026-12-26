@@ -169,7 +169,23 @@ function getCandidateYear(row: string[], action: "新規追加" | "更新", targ
   return Number(year);
 }
 
-function buildPlan(row: string[], rowNumber: number, masters: Master[], sheets: Set<number>): PlanItem {
+function nextMasterId(year: number, masters: Master[], reservedIds: Set<string>): string {
+  const pattern = new RegExp(`^${year}-(\\d+)$`);
+  let highest = 0;
+  for (const master of masters) {
+    const sequence = master.values.ID.match(pattern)?.[1];
+    if (sequence) highest = Math.max(highest, Number(sequence));
+  }
+  let sequence = highest + 1;
+  let id = `${year}-${String(sequence).padStart(3, "0")}`;
+  while (reservedIds.has(id)) {
+    sequence += 1;
+    id = `${year}-${String(sequence).padStart(3, "0")}`;
+  }
+  return id;
+}
+
+function buildPlan(row: string[], rowNumber: number, masters: Master[], sheets: Set<number>, reservedIds: Set<string>): PlanItem {
   const candidateId = cell(row, 2);
   const name = cell(row, 4);
   try {
@@ -180,30 +196,28 @@ function buildPlan(row: string[], rowNumber: number, masters: Master[], sheets: 
     if (actionText !== "新規追加" && actionText !== "更新") throw new Error(`処理区分「${actionText || "(空欄)"}」は反映対象外です。`);
     const action = actionText as "新規追加" | "更新";
     const targetId = cell(row, 3);
-    const targetRows = targetId ? masters.filter((master) => master.values.ID === targetId) : [];
+    const targetRows = action === "更新" && targetId ? masters.filter((master) => master.values.ID === targetId) : [];
     if (action === "更新" && !targetId) throw new Error("更新候補のIDが空欄です。");
-    if (action === "新規追加" && targetId) throw new Error("新規追加候補のID欄に値があります。");
+    if (action === "新規追加" && targetId && !new RegExp(`^${getCandidateYear(row, action, undefined)}-\\d{3,}$`).test(targetId)) {
+      throw new Error(`新規候補の確定ID「${targetId}」は年＋連番形式ではありません。`);
+    }
     if (targetId && targetRows.length !== 1) throw new Error(`マスタID「${targetId}」の行が${targetRows.length}件あり、一意に特定できません。`);
     const target = targetRows[0];
     if (target && isDeleted(target.values["削除フラグ"])) throw new Error(`マスタID「${targetId}」は削除フラグ付きです。`);
     const year = getCandidateYear(row, action, target);
     if (!sheets.has(year)) throw new Error(`${year}年シートがありません。`);
     const values = masterValuesFromCandidate(row, year, action, target?.values);
-    const generatedId = `${year}_${values["投稿祭名"].normalize("NFKC")}`;
-    values.ID = target?.values.ID ?? generatedId;
+    const assignedId = action === "新規追加" ? (targetId || nextMasterId(year, masters, reservedIds)) : target?.values.ID;
+    if (!assignedId) throw new Error("マスタIDを決められません。");
+    values.ID = assignedId;
     if (action === "更新" && !target) throw new Error("更新対象を確認できません。");
 
     const sameIdRows = masters.filter((master) => master.values.ID === values.ID);
-    if (action === "新規追加") {
-      const sameNameRows = masters.filter((master) => master.year === year && master.values["投稿祭名"].normalize("NFKC").trim() === values["投稿祭名"]);
-      if (sameNameRows.some((master) => master.values.ID !== values.ID)) {
-        throw new Error(`同じ年に同名で別IDのマスタ行が${sameNameRows.length}件あります。新規追加せず確認してください。`);
-      }
-    }
-    if (action === "新規追加" && sameIdRows.length > 1) throw new Error(`生成ID「${values.ID}」がマスタ内で重複しています。`);
+    if (action === "新規追加") reservedIds.add(values.ID);
+    if (action === "新規追加" && sameIdRows.length > 1) throw new Error(`新規ID「${values.ID}」がマスタ内で重複しています。`);
     if (action === "新規追加" && sameIdRows.length === 1) {
       const same = valuesEqual(sameIdRows[0].values, values);
-      if (!same) throw new Error(`生成ID「${values.ID}」が既存行にありますが、値が一致しません。上書きしません。`);
+      if (!same) throw new Error(`新規ID「${values.ID}」が既存行にありますが、値が一致しません。上書きしません。`);
       return { candidate: { rowNumber, raw: row, candidateId, action, year, targetId: values.ID, masterValues: values, writeMaster: false, alreadyApplied: true }, rowNumber, candidateId, name, result: "マスタ値一致・反映日時のみ記録" };
     }
 
@@ -271,7 +285,11 @@ async function main() {
     if (id) candidateIdCounts.set(id, (candidateIdCounts.get(id) ?? 0) + 1);
   }
   const spreadsheetIds = new Set(yearSheets.map((sheet) => Number(sheet.properties.title)));
-  const plan = candidateRows.map(({ row, rowNumber }) => buildPlan(row, rowNumber, masters, spreadsheetIds));
+  const reservedIds = new Set(masters.map((master) => master.values.ID).filter(Boolean));
+  for (const { row } of candidateRows) {
+    if (cell(row, 1) === "新規追加" && cell(row, 3)) reservedIds.add(cell(row, 3));
+  }
+  const plan = candidateRows.map(({ row, rowNumber }) => buildPlan(row, rowNumber, masters, spreadsheetIds, reservedIds));
   for (const item of plan) {
     if (item.candidate && duplicateMasterIds.has(item.candidate.targetId)) {
       const duplicateId = item.candidate.targetId;
@@ -323,6 +341,16 @@ async function main() {
       const latestMasterValues = await getValues(spreadsheetId, `'${candidate.year}'!A1:N`);
       const currentMasters = parseMasterRows(candidate.year, latestMasterValues);
       const currentMatches = currentMasters.filter((master) => master.values.ID === candidate.targetId);
+      if (candidate.action === "新規追加" && currentMatches.length &&
+        (currentMatches.length !== 1 || !valuesEqual(currentMatches[0].values, candidate.masterValues))) {
+        throw new Error("新規IDがプレビュー後にマスタで使用されました。ID保存前に停止しました。再プレビューしてください。");
+      }
+      if (candidate.action === "新規追加" && !cell(latest.row, 3)) {
+        await updateValues(spreadsheetId, `'${CONFIRMATION_SHEET}'!D${latest.rowNumber}`, [[candidate.targetId]]);
+        const confirmedId = await getValues(spreadsheetId, `'${CONFIRMATION_SHEET}'!D${latest.rowNumber}`);
+        if (cell(confirmedId[0] ?? [], 0) !== candidate.targetId) throw new Error("新規マスタIDを候補確認シートへ保存できませんでした。マスタにはまだ書き込んでいません。");
+      }
+
       let shouldWriteMaster = candidate.writeMaster;
       if (candidate.action === "更新") {
         if (currentMatches.length !== 1 || isDeleted(currentMatches[0].values["削除フラグ"])) {
@@ -338,7 +366,7 @@ async function main() {
         }
       } else if (currentMatches.length) {
         if (currentMatches.length !== 1 || !valuesEqual(currentMatches[0].values, candidate.masterValues)) {
-          throw new Error("生成IDが既存マスタにあり、候補値と一致しません。重複登録・上書きしません。");
+          throw new Error("新規IDが既存マスタにあり、候補値と一致しません。重複登録・上書きしません。");
         }
         shouldWriteMaster = false;
       }
