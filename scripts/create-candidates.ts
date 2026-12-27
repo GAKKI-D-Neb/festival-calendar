@@ -10,7 +10,9 @@ import {
   clearValues,
   getSheets,
   getValues,
+  getUnformattedValues,
   setListValidation,
+  setDateTimeNumberFormat,
   updateValues,
 } from "./lib/google-sheets";
 
@@ -32,6 +34,12 @@ const LEGACY_REVIEW_HEADERS = [
   "採用", "処理区分", "更新対象ID", "候補管理ID", ...MASTER_HEADERS,
   "情報源URL", "確認事項", "調査日時", "状態", "反映日時", "作成時マスタ値・変更差分"
 ];
+const REVIEW_DATE_FIELDS = [
+  { index: 7, field: "投稿期間開始日時" },
+  { index: 8, field: "投稿期間終了日時" },
+  { index: 9, field: "開催期間開始日時" },
+  { index: 10, field: "開催期間終了日時" }
+] as const;
 
 type MasterHeader = typeof MASTER_HEADERS[number];
 type CandidateInput = {
@@ -98,6 +106,77 @@ function isTruthy(value: string): boolean {
   return ["true", "1", "yes"].includes(value.trim().toLowerCase());
 }
 
+type SheetDate = { display: string; serial: number };
+
+function buildSheetDate(year: number, month: number, day: number, hour: number, minute: number, second: number, original: string, field: string): SheetDate {
+  const check = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  if (
+    check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day ||
+    check.getUTCHours() !== hour || check.getUTCMinutes() !== minute || check.getUTCSeconds() !== second
+  ) {
+    throw new Error(`${field}「${original}」を候補シート日時へ変換できません。`);
+  }
+  return {
+    display: `${String(year).padStart(4, "0")}/${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")} ${hour}:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}`,
+    serial: Date.UTC(year, month - 1, day, hour, minute, second) / 86_400_000 + 25_569
+  };
+}
+
+function normalizeReviewDate(value: unknown, field: string): SheetDate | undefined {
+  const input = String(value ?? "").trim().replace(/^'/, "");
+  if (!input) return undefined;
+
+  const zoned = input.match(/^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{2})(?::(\d{2}))?(Z|[+-]\d{2}:\d{2})$/i);
+  if (zoned) {
+    const timestamp = Date.parse(input);
+    if (!Number.isFinite(timestamp)) throw new Error(`${field}「${input}」を候補シート日時へ変換できません。`);
+    const jst = new Date(timestamp + 9 * 60 * 60 * 1000);
+    return buildSheetDate(jst.getUTCFullYear(), jst.getUTCMonth() + 1, jst.getUTCDate(), jst.getUTCHours(), jst.getUTCMinutes(), jst.getUTCSeconds(), input, field);
+  }
+
+  const local = input.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (!local) throw new Error(`${field}「${input}」を候補シート日時へ変換できません。`);
+  const [, year, month, day, hour = field.endsWith("終了日時") ? "23" : "0", minute = field.endsWith("終了日時") ? "59" : "0", second = "0"] = local;
+  return buildSheetDate(Number(year), Number(month), Number(day), Number(hour), Number(minute), Number(second), input, field);
+}
+
+function reviewRowForSheet(values: unknown[]): unknown[] {
+  return values.map((value, index) => {
+    const dateField = REVIEW_DATE_FIELDS.find((item) => item.index === index);
+    return dateField ? normalizeReviewDate(value, dateField.field)?.serial ?? "" : value;
+  });
+}
+
+async function appendReviewRowsAndVerify(spreadsheetId: string, sheetId: number, pending: ReviewRow[]): Promise<void> {
+  await appendValues(spreadsheetId, `'${CONFIRMATION_SHEET}'!A:V`, pending.map((row) => reviewRowForSheet(row.values)));
+
+  let displayRows = await getValues(spreadsheetId, `'${CONFIRMATION_SHEET}'!A1:V`);
+  const rowNumbers = new Map<string, number>();
+  for (const candidate of pending) {
+    const matches = displayRows.slice(1).flatMap((row, index) => cell(row, 2) === candidate.candidateId ? [index + 2] : []);
+    if (matches.length !== 1) throw new Error(`追記した候補管理ID「${candidate.candidateId}」を候補確認で一意に確認できません。`);
+    rowNumbers.set(candidate.candidateId, matches[0]);
+    await setDateTimeNumberFormat(spreadsheetId, sheetId, matches[0], 7);
+  }
+
+  displayRows = await getValues(spreadsheetId, `'${CONFIRMATION_SHEET}'!A1:V`);
+  const rawRows = await getUnformattedValues(spreadsheetId, `'${CONFIRMATION_SHEET}'!A1:V`);
+  for (const candidate of pending) {
+    const rowNumber = rowNumbers.get(candidate.candidateId);
+    if (rowNumber === undefined) throw new Error(`候補管理ID「${candidate.candidateId}」の追記行を確認できません。`);
+    const display = displayRows[rowNumber - 1] ?? [];
+    const raw = rawRows[rowNumber - 1] ?? [];
+    for (const dateField of REVIEW_DATE_FIELDS) {
+      const expected = normalizeReviewDate(candidate.values[dateField.index], dateField.field);
+      const actual = normalizeReviewDate(display[dateField.index], dateField.field);
+      const rawDate = raw[dateField.index];
+      if (expected?.display !== actual?.display || (expected ? typeof rawDate !== "number" : rawDate !== undefined && rawDate !== "")) {
+        throw new Error(`候補管理ID「${candidate.candidateId}」の${dateField.field}を日時値として読み戻し確認できません。`);
+      }
+    }
+  }
+}
+
 function parseMasterRows(year: number, rows: string[][]): MasterRow[] {
   if (!rows.length) throw new Error(`${year}シートが空です。ヘッダー行を確認してください。`);
   const actual = rows[0].map((item) => String(item ?? "").trim());
@@ -138,6 +217,10 @@ function validateCandidate(candidate: CandidateInput, index: number): void {
     if (key === "削除フラグ" && candidate.fields["削除フラグ"]?.trim()) {
       throw new Error(`${label}.fields.削除フラグ は候補入力で指定できません。`);
     }
+  }
+  for (const dateField of REVIEW_DATE_FIELDS) {
+    const value = candidate.fields[dateField.field]?.trim();
+    if (value) normalizeReviewDate(value, dateField.field);
   }
   const postingStart = candidate.fields["投稿期間開始日時"]?.trim() ?? "";
   const dateYear = postingStart.match(/^(\d{4})[/-]/)?.[1];
@@ -632,8 +715,11 @@ async function main() {
   if (pending.length || !sheetNames.has(CONFIRMATION_SHEET) || !sheetNames.has(HISTORY_SHEET) || confirmation.legacy || history.legacy || confirmation.emptyRows || history.emptyRows) {
     await ensureReviewSheets(spreadsheetId);
     if (pending.length) {
-      await appendValues(spreadsheetId, `'${CONFIRMATION_SHEET}'!A:V`, pending.map((row) => row.values));
+      const confirmationSheet = (await getSheets(spreadsheetId)).find((sheet) => sheet.properties.title === CONFIRMATION_SHEET);
+      if (!confirmationSheet) throw new Error(`「${CONFIRMATION_SHEET}」シートを追記後に確認できません。`);
+      await appendReviewRowsAndVerify(spreadsheetId, confirmationSheet.properties.sheetId, pending);
       console.log(`確認用シートへ${pending.length}件を追記しました。判断欄は「未確認」です。`);
+      console.log("候補確認シートの日時4列はGoogle Sheets日時値として保存し、表示形式と読み戻しを検証しました。");
     }
   }
   const marked = await markFormResponsesTransferred(spreadsheetId, formResponses, candidateIdsToMarkTransferred);
