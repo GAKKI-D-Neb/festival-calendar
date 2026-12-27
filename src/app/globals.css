@@ -139,6 +139,40 @@ footer { color:var(--text-muted); }
   .text-rose-800 { color:#fecdd3 !important; }
 }
 
+/* Keep dark-only calendar and festival card accents distinct from light mode. */
+@media (prefers-color-scheme: dark) {
+  .festival-calendar-overflow-button { background: transparent !important; }
+  .festival-calendar-bar {
+    background-color: color-mix(in hsl, var(--festival-bar-color) 38%, #111827) !important;
+    color: #e2e8f0 !important;
+    border-color: rgba(203, 213, 225, .32) !important;
+  }
+  .festival-card--official { border-left-color: #be185d !important; }
+  .festival-card--anniversary { border-left-color: #6d28d9 !important; }
+  .festival-card--user { border-left-color: #1d4ed8 !important; }
+  .festival-card__status--upcoming {
+    background-color: #172b46 !important;
+    color: #bfdbfe !important;
+    --tw-ring-color: #315578 !important;
+  }
+  .festival-card__status--accepting,
+  .festival-card__status--event-active {
+    background-color: #17352d !important;
+    color: #a7f3d0 !important;
+    --tw-ring-color: #28634c !important;
+  }
+  .festival-card__status--posting-ended {
+    background-color: #302719 !important;
+    color: #fde68a !important;
+    --tw-ring-color: #785b2d !important;
+  }
+  .festival-card__status--ended {
+    background-color: #202c40 !important;
+    color: #c0cada !important;
+    --tw-ring-color: #475569 !important;
+  }
+}
+
 
 /* Festival filters: keep controls legible in both color schemes. */
 .festival-filters__option {

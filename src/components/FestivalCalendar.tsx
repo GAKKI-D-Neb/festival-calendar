@@ -230,13 +230,14 @@ export function FestivalCalendar({
                   {segments.filter((segment) => segment.lane < laneCount && !(segment.lane === laneCount - 1 && hiddenIds.has(segment.festival.id))).map((segment, index) => {
                     const left = ((segment.startColumn + segment.startFraction) / 7) * 100;
                     const right = ((6 - segment.endColumn + (1 - segment.endFraction)) / 7) * 100;
-                    const style: CSSProperties = {
+                    const style: CSSProperties & { "--festival-bar-color": string } = {
                       position: "absolute",
                       left: `${left}%`,
                       right: `${right}%`,
                       top: `${segment.lane * 15 + 1}px`,
                       height: "13px",
-                      backgroundColor: segment.color
+                      backgroundColor: segment.color,
+                      "--festival-bar-color": segment.color
                     };
                     const isSelected = selected?.id === segment.festival.id;
                     return (
@@ -261,7 +262,7 @@ export function FestivalCalendar({
                         <div key={key} className="relative min-w-0 px-0.5 pb-0.5">
                           <button type="button" aria-expanded={isOpen} aria-label={`${key}の他${hidden.length}件を表示`}
                             onClick={() => setOverflowDay(isOpen ? null : key)}
-                            className="w-full truncate rounded bg-white/95 px-0.5 text-left text-[9px] font-bold leading-3 text-blue-700 underline decoration-dotted underline-offset-2 hover:bg-blue-50">
+                            className="festival-calendar-overflow-button w-full truncate rounded px-0.5 text-left text-[9px] font-bold leading-3 text-blue-700 underline decoration-dotted underline-offset-2">
                             他{hidden.length}件
                           </button>
                           {isOpen && (
