@@ -115,6 +115,7 @@ export function FestivalCalendar({
   const now = getJstDateParts(new Date());
   const [monthDate, setMonthDate] = useState(() => new Date(Date.UTC(initialYear ?? now.year, now.month - 1, 1, 12)));
   const [selected, setSelected] = useState<Festival | null>(null);
+  const [overflowDay, setOverflowDay] = useState<string | null>(null);
 
   const year = monthDate.getUTCFullYear();
   const month = monthDate.getUTCMonth();
@@ -191,12 +192,26 @@ export function FestivalCalendar({
           ))}
         </div>
 
-        <div className="overflow-hidden rounded-b-lg border-x border-b-2 border-slate-300">
+        <div className="rounded-b-lg border-x border-b-2 border-slate-300">
           {weeks.map((weekKeys, weekIndex) => {
             const segments = makeSegments(items, weekKeys);
             const laneCount = 6;
+            const hiddenByDay = new Map<string, Festival[]>();
+            weekKeys.forEach((key, dayIndex) => {
+              const active = segments.filter((segment) => {
+                const start = segment.startColumn + segment.startFraction;
+                const end = segment.endColumn + segment.endFraction;
+                return start < dayIndex + 1 && end > dayIndex;
+              });
+              if (!active.some((segment) => segment.lane >= laneCount)) return;
+              const hidden = new Map(active
+                .filter((segment) => segment.lane >= laneCount - 1)
+                .map((segment) => [segment.festival.id, segment.festival]));
+              hiddenByDay.set(key, Array.from(hidden.values()));
+            });
+            const hiddenIds = new Set(Array.from(hiddenByDay.values()).flat().map((festival) => festival.id));
             return (
-              <div key={weekIndex} className="border-b-2 border-slate-300 last:border-b-0">
+              <div key={weekIndex} className="relative border-b-2 border-slate-300 last:border-b-0">
                 <div className="grid grid-cols-7">
                   {weekKeys.map((key, dayIndex) => {
                     const date = keyToUtcDate(key);
@@ -211,8 +226,8 @@ export function FestivalCalendar({
                     );
                   })}
                 </div>
-                <div className="relative bg-white" style={{ height: "90px", minHeight: "90px", maxHeight: "90px", overflow: "hidden", backgroundImage: "linear-gradient(to right, #cbd5e1 1px, transparent 1px)", backgroundSize: "14.285714% 100%", backgroundPosition: "left top" }}>
-                  {segments.filter((segment) => segment.lane < laneCount).map((segment, index) => {
+                <div className="relative bg-white" style={{ height: "90px", minHeight: "90px", maxHeight: "90px", backgroundImage: "linear-gradient(to right, #cbd5e1 1px, transparent 1px)", backgroundSize: "14.285714% 100%", backgroundPosition: "left top" }}>
+                  {segments.filter((segment) => segment.lane < laneCount && !(segment.lane === laneCount - 1 && hiddenIds.has(segment.festival.id))).map((segment, index) => {
                     const left = ((segment.startColumn + segment.startFraction) / 7) * 100;
                     const right = ((6 - segment.endColumn + (1 - segment.endFraction)) / 7) * 100;
                     const style: CSSProperties = {
@@ -236,6 +251,38 @@ export function FestivalCalendar({
                       </button>
                     );
                   })}
+                  <div className="absolute inset-x-0 bottom-0 z-20 grid grid-cols-7">
+                    {weekKeys.map((key, dayIndex) => {
+                      const hidden = hiddenByDay.get(key) ?? [];
+                      if (hidden.length === 0) return <div key={key} />;
+                      const isOpen = overflowDay === key;
+                      const [, popupMonth, popupDay] = key.split("-").map(Number);
+                      return (
+                        <div key={key} className="relative min-w-0 px-0.5 pb-0.5">
+                          <button type="button" aria-expanded={isOpen} aria-label={`${key}の他${hidden.length}件を表示`}
+                            onClick={() => setOverflowDay(isOpen ? null : key)}
+                            className="w-full truncate rounded bg-white/95 px-0.5 text-left text-[9px] font-bold leading-3 text-blue-700 underline decoration-dotted underline-offset-2 hover:bg-blue-50">
+                            他{hidden.length}件
+                          </button>
+                          {isOpen && (
+                            <div role="dialog" aria-label={`${popupMonth}月${popupDay}日の他の投稿祭`} className={`absolute bottom-full z-50 mb-1 w-56 max-w-[80vw] rounded-lg border border-slate-300 bg-white p-2 text-left shadow-xl ${dayIndex >= 4 ? "right-0" : "left-0"}`}>
+                              <div className="mb-1 flex items-center justify-between gap-2 text-[11px] font-bold text-slate-700">
+                                <span>{popupMonth}月{popupDay}日の他の投稿祭</span>
+                                <button type="button" onClick={() => setOverflowDay(null)} aria-label="一覧を閉じる" className="rounded px-1 text-slate-500 hover:bg-slate-100">閉じる</button>
+                              </div>
+                              <ul className="max-h-[min(60vh,24rem)] space-y-0.5 overflow-y-auto">
+                                {hidden.map((festival) => (
+                                  <li key={festival.id}>
+                                    <button type="button" onClick={() => { setSelected(festival); setOverflowDay(null); }} className="w-full rounded px-1 py-1 text-left text-[11px] text-slate-700 hover:bg-blue-50">{festival.name}</button>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             );
